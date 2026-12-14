@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>BioCode Studio - Giải Mã Di Truyền</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#10b981">
+  <!-- Thư viện đọc mã ArUco trên trình duyệt -->
+  <script src="https://jsdelivr.net/npm/js-aruco2@1.0.4/src/cv.js"></script>
+  <script src="https://jsdelivr.net/npm/js-aruco2@1.0.4/src/aruco.js"></script>
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --primary: #10b981; --danger: #ef4444; --text: #f8fafc; }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding-bottom: 40px; }
+    header { background: #064e3b; padding: 14px 16px; text-align: center; font-weight: 700; font-size: 18px; letter-spacing: 0.5px; box-shadow: 0 2px 10px rgba(0,0,0,0.3); }
+    .container { max-width: 600px; margin: 0 auto; padding: 12px; }
+    .cam-box { position: relative; width: 100%; border-radius: 16px; overflow: hidden; background: #000; border: 2px solid #334155; aspect-ratio: 4/3; }
+    video, canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+    .guide-line { position: absolute; top: 50%; left: 5%; right: 5%; height: 2px; background: rgba(16, 185, 129, 0.6); transform: translateY(-50%); pointer-events: none; }
+    .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    button { border: none; padding: 12px; border-radius: 12px; font-weight: 600; font-size: 14px; cursor: pointer; transition: 0.2s; }
+    .btn-primary { background: var(--primary); color: #022c22; }
+    .btn-secondary { background: #334155; color: #fff; }
+    .btn-warning { background: #f59e0b; color: #000; grid-column: span 2; }
+    button:active { transform: scale(0.97); }
+    .card { background: var(--card); border-radius: 16px; padding: 16px; margin-top: 14px; border: 1px solid #334155; }
+    .card-title { font-size: 13px; text-transform: uppercase; color: #94a3b8; margin-bottom: 8px; font-weight: 700; }
+    .seq-display { display: flex; flex-wrap: wrap; gap: 6px; min-height: 40px; align-items: center; }
+    .nuc { padding: 6px 12px; border-radius: 8px; font-weight: 800; font-size: 16px; }
+    .nuc-A { background: #10b981; color: #022c22; }
+    .nuc-T { background: #ef4444; color: #fff; }
+    .nuc-G { background: #3b82f6; color: #fff; }
+    .nuc-C { background: #eab308; color: #000; }
+    .nuc-U { background: #a855f7; color: #fff; }
+    .protein-chain { font-size: 16px; font-weight: 700; color: #38bdf8; line-height: 1.6; }
+    .alert-box { padding: 12px; border-radius: 12px; margin-top: 10px; font-size: 14px; line-height: 1.5; }
+    .alert-normal { background: rgba(16, 185, 129, 0.15); border: 1px solid var(--primary); color: #6ee7b7; }
+    .alert-danger { background: rgba(239, 68, 68, 0.2); border: 1px solid var(--danger); color: #fca5a5; }
+    .challenge-box { background: rgba(245, 158, 11, 0.15); border: 1px solid #f59e0b; padding: 12px; border-radius: 12px; margin-top: 12px; font-size: 14px; }
+  </style>
+</head>
+<body>
+
+<header>🧬 BioCode Studio - Giải Mã Gen</header>
+
+<div class="container">
+  <!-- Khung Camera -->
+  <div class="cam-box">
+    <video id="video" autoplay playsinline></video>
+    <canvas id="canvas"></canvas>
+    <div class="guide-line"></div>
+  </div>
+
+  <!-- Nút điều khiển -->
+  <div class="controls">
+    <button class="btn-primary" onclick="startCamera()">📷 Bật Camera Quét</button>
+    <button class="btn-secondary" onclick="lockSequence()">📌 Chốt Mạch Đang Quét</button>
+    <button class="btn-warning" onclick="saveWildType()">🛡️ Lưu Làm Gen Chuẩn (Để So Sánh Đột Biến)</button>
+  </div>
+
+  <!-- Chế độ thử thách -->
+  <div class="challenge-box">
+    <strong>🎯 Thử thách thực hành:</strong> Hãy xếp mạch khuôn DNA có 9 mảnh: <b>3'- T A C - C A C - G T G - 5'</b> (tổng hợp chuỗi <i>Met - Val - His</i>), sau đó thử thay mảnh <b>T</b> thứ 2 bằng <b>A</b> để quan sát đột biến hồng cầu hình liềm!
+  </div>
+
+  <!-- Kết quả Mạch DNA -->
+  <div class="card">
+    <div class="card-title">1. Mạch Khuôn DNA (3' &rarr; 5')</div>
+    <div id="dna-seq" class="seq-display"><span style="color:#64748b; font-size:14px;">Đưa camera ngang qua dải thẻ xếp từ trái sang phải...</span></div>
+  </div>
+
+  <!-- Kết quả Phiên mã mRNA -->
+  <div class="card">
+    <div class="card-title">2. Phiên Mã mRNA (5' &rarr; 3')</div>
+    <div id="mrna-seq" class="seq-display">-</div>
+  </div>
+
+  <!-- Kết quả Dịch mã Protein -->
+  <div class="card">
+    <div class="card-title">3. Dịch Mã Chuỗi Polypeptide (Protein)</div>
+    <div id="protein-seq" class="protein-chain">-</div>
+  </div>
+
+  <!-- Phân tích Đột biến -->
+  <div class="card" id="mutation-card" style="display:none;">
+    <div class="card-title">4. Phân Tích Đột Biến Gen Thời Gian Thực</div>
+    <div id="mutation-result"></div>
+  </div>
+</div>
+
+<script>
+  // Ánh xạ ID ArUco sang Nucleotide
+  const ID_MAP = { 0: 'A', 1: 'T', 2: 'G', 3: 'C', 4: 'U' };
+  const COMPLEMENT_DNA_TO_RNA = { 'A': 'U', 'T': 'A', 'G': 'C', 'C': 'G' };
+
+  // Bảng mã di truyền 64 bộ ba chuẩn
+  const CODON_TABLE = {
+    'AUG': 'Met (Mở đầu)', 'UGG': 'Trp',
+    'UUU': 'Phe', 'UUC': 'Phe', 'UUA': 'Leu', 'UUG': 'Leu',
+    'CUU': 'Leu', 'CUC': 'Leu', 'CUA': 'Leu', 'CUG': 'Leu',
+    'AUU': 'Ile', 'AUC': 'Ile', 'AUA': 'Ile',
+    'GUU': 'Val', 'GUC': 'Val', 'GUA': 'Val', 'GUG': 'Val',
+    'UCU': 'Ser', 'UCC': 'Ser', 'UCA': 'Ser', 'UCG': 'Ser', 'AGU': 'Ser', 'AGC': 'Ser',
+    'CCU': 'Pro', 'CCC': 'Pro', 'CCA': 'Pro', 'CCG': 'Pro',
+    'ACU': 'Thr', 'ACC': 'Thr', 'ACA': 'Thr', 'ACG': 'Thr',
+'GCU': 'Ala', 'GCC': 'Ala', 'GCA': 'Ala', 'GCG': 'Ala',
+    'UAU': 'Tyr', 'UAC': 'Tyr', 'UAA': 'STOP', 'UAG': 'STOP', 'UGA': 'STOP',
+    'CAU': 'His', 'CAC': 'His', 'CAA': 'Gln', 'CAG': 'Gln',
+    'AAU': 'Asn', 'AAC': 'Asn', 'AAA': 'Lys', 'AAG': 'Lys',
+    'GAU': 'Asp', 'GAC': 'Asp', 'GAA': 'Glu', 'GAG': 'Glu',
+    'UGU': 'Cys', 'UGC': 'Cys', 'CGU': 'Arg', 'CGC': 'Arg', 'CGA': 'Arg', 'CGG': 'Arg', 'AGA': 'Arg', 'AGG': 'Arg',
+    'GGU': 'Gly', 'GGC': 'Gly', 'GGA': 'Gly', 'GGG': 'Gly'
+  };
+
+  let video = document.getElementById('video');
+  let canvas = document.getElementById('canvas');
+  let ctx = canvas.getContext('2d');
+  let detector = new AR.Detector({ dictionaryName: 'ARUCO_4X4_50' });
+  let currentSeq = [];
+  let isLocked = false;
+  let wildTypeSeq = null;
+
+  async function startCamera() {
+    isLocked = false;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } }
+      });
+      video.srcObject = stream;
+      video.onloadedmetadata = () => {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        requestAnimationFrame(tick);
+      };
+    } catch (err) {
+      alert("Không thể mở Camera. Hãy đảm bảo bạn mở link qua https hoặc cấp quyền Camera!");
+    }
+  }
+
+  function tick() {
+    if (video.readyState === video.HAVE_ENOUGH_DATA && !isLocked) {
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      let imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      let markers = detector.detect(imageData);
+
+      // Lọc các mã hợp lệ (0-4) và sắp xếp từ trái sang phải theo tọa độ X
+      let validMarkers = markers.filter(m => ID_MAP[m.id] !== undefined);
+      validMarkers.sort((a, b) => a.corners[0].x - b.corners[0].x);
+
+      // Vẽ khung nhận diện lên màn hình
+      validMarkers.forEach(m => {
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        m.corners.forEach((c, idx) => idx === 0 ? ctx.moveTo(c.x, c.y) : ctx.lineTo(c.x, c.y));
+        ctx.closePath();
+        ctx.stroke();
+
+        ctx.fillStyle = '#10b981';
+        ctx.font = 'bold 24px sans-serif';
+        ctx.fillText(ID_MAP[m.id], m.corners[0].x, m.corners[0].y - 8);
+      });
+
+      if (validMarkers.length > 0) {
+        currentSeq = validMarkers.map(m => ID_MAP[m.id]);
+        updateBiology(currentSeq);
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+
+  function lockSequence() {
+    if (currentSeq.length === 0) return alert("Chưa quét được thẻ nào!");
+    isLocked = !isLocked;
+    alert(isLocked ? "Đã khóa kết quả hiện tại để quan sát!" : "Đã mở khóa camera tiếp tục quét!");
+  }
+
+  function saveWildType() {
+    if (currentSeq.length === 0) return alert("Hãy quét một chuỗi gen chuẩn trước khi lưu!");
+    wildTypeSeq = [...currentSeq];
+    document.getElementById('mutation-card').style.display = 'block';
+    document.getElementById('mutation-result').innerHTML = `
+      <div class="alert-box alert-normal">
+        ✅ Đã lưu Gen Chuẩn: <b>3'- ${wildTypeSeq.join(' ')} -5'</b>.<br>
+        Bây giờ hãy thử thay đổi/rút bớt 1 mảnh ghép trên bàn và quét lại để xem hậu quả đột biến!
+      </div>`;
+  }
+
+  function updateBiology(dnaArr) {
+    // 1. Hiển thị DNA
+    document.getElementById('dna-seq').innerHTML = dnaArr.map(n => `<span class="nuc nuc-${n}">${n}</span>`).join('');
+
+    // 2. Phiên mã mRNA (nếu quét thẻ U thì giữ nguyên là mRNA, ngược lại phiên mã từ DNA)
+    let mrnaArr = dnaArr.includes('U') ? dnaArr : dnaArr.map(n => COMPLEMENT_DNA_TO_RNA[n] || '?');
+    document.getElementById('mrna-seq').innerHTML = mrnaArr.map(n => `<span class="nuc nuc-${n}">${n}</span>`).join('');
+
+    // 3. Dịch mã ra Protein
+    let proteins = [];
+    for (let i = 0; i + 2 < mrnaArr.length; i += 3) {
+      let codon = mrnaArr[i] + mrnaArr[i+1] + mrnaArr[i+2];
+      let aa = CODON_TABLE[codon] || '???';
+      proteins.push(`${aa} <small style="color:#94a3b8">(${codon})</small>`);
+      if (aa === 'STOP') break;
+    }
+    document.getElementById('protein-seq').innerHTML = proteins.length > 0 ? proteins.join(' &rarr; ') : '<span style="color:#64748b;font-size:14px;">Cần tối thiểu 3 mảnh (1 bộ ba) để dịch mã...</span>';
+
+    // 4. So sánh đột biến nếu đã lưu Gen Chuẩn
+    if (wildTypeSeq) {
+      let oldStr = wildTypeSeq.join('');
+      let newStr = dnaArr.join('');
+      let resDiv = document.getElementById('mutation-result');
+
+      if (oldStr === newStr) {
+        resDiv.innerHTML = `<div class="alert-box alert-normal">✅ Trình tự trùng khớp 100% với Gen Chuẩn (${oldStr}). Không có đột biến.</div>`;
+      } else {
+        let mutType = "";
+        let clinicalNote = "";
+        if (dnaArr.length < wildTypeSeq.length) {
+          mutType = `Đột biến MẤT ${wildTypeSeq.length - dnaArr.length} cặp Nucleotide (Gây dịch khung đọc mã từ vị trí mất trở đi!)`;
+        } else if (dnaArr.length > wildTypeSeq.length) {
+          mutType = `Đột biến THÊM ${dnaArr.length - wildTypeSeq.length} cặp Nucleotide (Gây dịch khung đọc mã!)`;
+        } else {
+          let diffs = [];
+          for (let i = 0; i < dnaArr.length; i++) {
+            if (dnaArr[i] !== wildTypeSeq[i]) diffs.push(`Vị trí số ${i+1}: ${wildTypeSeq[i]} &rarr; ${dnaArr[i]}`);
+          }
+          mutType = `Đột biến THAY THẾ cặp Nucleotide (${diffs.join(', ')})`;
+          if (oldStr.includes('CAC') && newStr.includes('CTC')) {
+            clinicalNote = `<br><br>🩸 <b>CẢNH BÁO BỆNH LÝ THỰC TẾ:</b> Đột biến thay thế này biến bộ ba mRNA <b>GUG (Val)</b> thành <b>GAG (Glu)</b> (hoặc ngược lại trên gen &beta;-globin), làm biến dạng hồng cầu thành <b>Bệnh Hồng Cầu Hình Liềm (Sickle Cell Anemia)</b>!`;
+          }
+        }
+        resDiv.innerHTML = `<div class="alert-box alert-danger">⚠️ <b>PHÁT HIỆN ĐỘT BIẾN GEN!</b><br>• Dạng đột biến: ${mutType}${clinicalNote}</div>`;
+      }
+    }
+  }
+</script>
+</body>
+</html>
